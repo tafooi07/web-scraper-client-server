@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Web Scraper</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { 
+      font-family: Arial, sans-serif; 
+      max-width: 800px; 
+      margin: 0 auto; 
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    h1 { margin-bottom: 20px; color: #333; }
+    .section { 
+      background: white; 
+      padding: 20px; 
+      margin-bottom: 20px; 
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    input[type="text"] { 
+      width: 70%; 
+      padding: 10px; 
+      border: 1px solid #ddd; 
+      border-radius: 4px;
+      font-size: 14px;
+    }
+    button { 
+      padding: 10px 20px; 
+      background: #007bff; 
+      color: white; 
+      border: none; 
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+      margin-left: 5px;
+    }
+    button:hover { background: #0056b3; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+    .url-list { margin-top: 15px; }
+    .url-item { 
+      padding: 10px; 
+      border: 1px solid #eee; 
+      margin: 5px 0; 
+      border-radius: 4px;
+      cursor: pointer;
+      background: #fafafa;
+    }
+    .url-item:hover { background: #e9ecef; }
+    .url-item.selected { background: #d4edda; border-color: #28a745; }
+    .progress-bar { 
+      width: 100%; 
+      height: 20px; 
+      background: #e9ecef; 
+      border-radius: 10px; 
+      margin: 10px 0;
+      overflow: hidden;
+    }
+    .progress-fill { 
+      height: 100%; 
+      background: #28a745; 
+      width: 0%; 
+      transition: width 0.3s;
+    }
+    .error { color: #dc3545; margin-top: 10px; }
+    .success { color: #28a745; margin-top: 10px; }
+    .info { color: #17a2b8; margin-top: 10px; }
+    .content-preview { 
+      max-height: 400px; 
+      overflow: auto; 
+      border: 1px solid #ddd; 
+      padding: 10px;
+      margin-top: 10px;
+      background: #f8f9fa;
+      font-family: monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+    .saved-item { 
+      padding: 10px; 
+      border: 1px solid #eee; 
+      margin: 5px 0; 
+      border-radius: 4px;
+      cursor: pointer;
+      background: #fff3cd;
+    }
+    .saved-item:hover { background: #ffeaa7; }
+    .keywords-hint { 
+      color: #666; 
+      font-size: 12px; 
+      margin-top: 5px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Web Scraper</h1>
+  
+  <div class="section">
+    <h3>Поиск по ключевому слову</h3>
+    <input type="text" id="keywordInput" placeholder="Введите ключевое слово (news, weather, tech, sports, science)">
+    <button onclick="searchUrls()">Найти URL</button>
+    <div class="keywords-hint">Доступные: news, weather, tech, sports, science</div>
+    <div id="searchError" class="error hidden"></div>
+    <div id="urlList" class="url-list"></div>
+  </div>
+  
+  <div class="section" id="downloadSection" style="display:none;">
+    <h3>Загрузка контента</h3>
+    <div id="selectedUrl" class="info"></div>
+    <button id="downloadBtn" onclick="downloadContent()">Скачать</button>
+    <div id="progressContainer" style="display:none;">
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div id="progressInfo" class="info"></div>
+    </div>
+    <div id="downloadError" class="error hidden"></div>
+    <div id="downloadSuccess" class="success hidden"></div>
+  </div>
+  
+  <div class="section">
+    <h3>Сохранённый контент</h3>
+    <button onclick="loadSavedContent()">Обновить список</button>
+    <div id="savedList"></div>
+    <div id="contentPreview" class="content-preview hidden"></div>
+  </div>
+
+  <script>
+    const API_URL = window.location.origin;
+    let selectedUrl = null;
+    
+    function showError(id, message) {
+      const el = document.getElementById(id);
+      if (message) {
+        el.textContent = message;
+        el.classList.remove('hidden');
+      } else {
+        el.classList.add('hidden');
+      }
+    }
+    
+    async function searchUrls() {
+      const keyword = document.getElementById('keywordInput').value.trim().toLowerCase();
+      if (!keyword) {
+        showError('searchError', 'Введите ключевое слово');
+        return;
+      }
+      
+      showError('searchError', '');
+      document.getElementById('urlList').innerHTML = '<div class="info">Загрузка...</div>';
+      
+      try {
+        const response = await fetch(`${API_URL}/api/urls/${keyword}`);
+        
+        if (!response.ok) {
+          if (response.status === 404) {
+            throw new Error('Ключевое слово не найдено');
+          }
+          throw new Error(`Ошибка сервера: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        displayUrls(data.urls);
+        
+      } catch (err) {
+        showError('searchError', err.message);
+        document.getElementById('urlList').innerHTML = '';
+      }
+    }
+    
+    function displayUrls(urls) {
+      const container = document.getElementById('urlList');
+      container.innerHTML = '';
+      
+      urls.forEach(url => {
+        const div = document.createElement('div');
+        div.className = 'url-item';
+        div.textContent = url;
+        div.onclick = () => selectUrl(url, div);
+        container.appendChild(div);
+      });
+    }
+    
+    function selectUrl(url, element) {
+      selectedUrl = url;
+      document.querySelectorAll('.url-item').forEach(el => el.classList.remove('selected'));
+      element.classList.add('selected');
+      
+      document.getElementById('downloadSection').style.display = 'block';
+      document.getElementById('selectedUrl').textContent = `Выбран: ${url}`;
+      showError('downloadError', '');
+      document.getElementById('downloadSuccess').classList.add('hidden');
+      document.getElementById('progressContainer').style.display = 'none';
+    }
+    
+    async function downloadContent() {
+      if (!selectedUrl) return;
+      
+      const btn = document.getElementById('downloadBtn');
+      btn.disabled = true;
+      showError('downloadError', '');
+      document.getElementById('downloadSuccess').classList.add('hidden');
+      
+      const progressContainer = document.getElementById('progressContainer');
+      const progressFill = document.getElementById('progressFill');
+      const progressInfo = document.getElementById('progressInfo');
+      
+      progressContainer.style.display = 'block';
+      progressFill.style.width = '0%';
+      progressInfo.textContent = 'Подключение...';
+      
+      try {
+        progressFill.style.width = '30%';
+        progressInfo.textContent = 'Загрузка...';
+        
+        const response = await fetch(`${API_URL}/api/download?url=${encodeURIComponent(selectedUrl)}`);
+        
+        progressFill.style.width = '70%';
+        
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error || `Ошибка: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        
+        progressFill.style.width = '100%';
+        progressInfo.textContent = `Загружено: ${formatBytes(data.size)}`;
+        
+        const saved = JSON.parse(localStorage.getItem('savedContent') || '[]');
+        const item = {
+          id: Date.now(),
+          url: data.url,
+          contentType: data.contentType,
+          size: data.size,
+          content: data.content,
+          savedAt: new Date().toLocaleString()
+        };
+        
+        const existingIndex = saved.findIndex(s => s.url === data.url);
+        if (existingIndex >= 0) {
+          saved[existingIndex] = item;
+        } else {
+          saved.push(item);
+        }
+        
+        localStorage.setItem('savedContent', JSON.stringify(saved));
+        
+        document.getElementById('downloadSuccess').textContent = 
+          `Сохранено! Размер: ${formatBytes(data.size)}`;
+        document.getElementById('downloadSuccess').classList.remove('hidden');
+        
+        loadSavedContent();
+        
+      } catch (err) {
+        showError('downloadError', err.message);
+        progressFill.style.width = '0%';
+        progressInfo.textContent = '';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    
+    function loadSavedContent() {
+      const container = document.getElementById('savedList');
+      const saved = JSON.parse(localStorage.getItem('savedContent') || '[]');
+      
+      if (saved.length === 0) {
+        container.innerHTML = '<div class="info">Нет сохранённого контента</div>';
+        return;
+      }
+      
+      container.innerHTML = '';
+      saved.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'saved-item';
+        div.innerHTML = `
+          <strong>${item.url}</strong><br>
+          <small>Размер: ${formatBytes(item.size)} | Сохранено: ${item.savedAt}</small>
+        `;
+        div.onclick = () => showContent(item);
+        container.appendChild(div);
+      });
+    }
+    
+    function showContent(item) {
+      const preview = document.getElementById('contentPreview');
+      preview.classList.remove('hidden');
+      preview.textContent = item.content.substring(0, 5000) + 
+        (item.content.length > 5000 ? '\n... (truncated)' : '');
+      preview.scrollIntoView({ behavior: 'smooth' });
+    }
+    
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 Bytes';
+      const k = 1024;
+      const sizes = ['Bytes', 'KB', 'MB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+    
+    loadSavedContent();
+  </script>
+</body>
+</html>
